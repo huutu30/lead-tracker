@@ -1,69 +1,360 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+'use client';
 
-export default function Home() {
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+interface LeadLog {
+  id: string;
+  created_at: string;
+  action_type: 'CALL' | 'ZALO' | 'FORM_WEB' | 'FORM_SOP';
+  target_value: string;
+  page_url: string;
+  button_label: string;
+  device_type: 'Mobile' | 'Desktop';
+  os_browser: string;
+  referrer: string;
+  utm_source: string;
+  utm_medium: string;
+  utm_campaign: string;
+  gclid: string;
+  is_google_ads: boolean;
+  time_on_page: number;
+  status: 'HOP_LE' | 'NGHI_NGO_BOT';
+}
+
+type FilterKey = 'ALL' | 'ZALO' | 'CALL' | 'FORM_WEB' | 'FORM_SOP' | 'GOOGLE_ADS' | 'BOT';
+type DateRange = 'today' | 'yesterday' | '7days' | 'all';
+
+function formatVnTime(iso: string) {
+  const d = new Date(iso);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour12: false,
+  }).formatToParts(d);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  return `${get('hour')}:${get('minute')}:${get('second')} ${get('day')}-${get('month')}-${get('year')}`;
+}
+
+export default function AdminDashboard() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  const [leads, setLeads] = useState<LeadLog[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [range, setRange] = useState<DateRange>('today');
+  const [activeFilter, setActiveFilter] = useState<FilterKey>('ALL');
+  const [search, setSearch] = useState('');
+
+  const fetchLeads = useCallback(async (selectedRange: DateRange) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/leads?range=${selectedRange}`);
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      const data = await res.json();
+      setLeads(data.leads || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/auth')
+      .then((r) => r.json())
+      .then((data) => {
+        setAuthenticated(Boolean(data.authenticated));
+        setAuthChecked(true);
+      })
+      .catch(() => setAuthChecked(true));
+  }, []);
+
+  useEffect(() => {
+    if (authenticated) {
+      fetchLeads(range);
+    }
+  }, [authenticated, range, fetchLeads]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    if (res.ok) {
+      setAuthenticated(true);
+      setPassword('');
+    } else {
+      setAuthError('Sai mật khẩu. Vui lòng thử lại.');
+    }
+  };
+
+  const stats = useMemo(() => {
+    const validLeads = leads.filter((l) => l.status === 'HOP_LE');
+    const zaloValid = validLeads.filter((l) => l.action_type === 'ZALO').length;
+    const callValid = validLeads.filter((l) => l.action_type === 'CALL').length;
+    const totalZC = zaloValid + callValid;
+    const zaloPct = totalZC ? Math.round((zaloValid / totalZC) * 100) : 0;
+    const callPct = totalZC ? 100 - zaloPct : 0;
+
+    return {
+      totalValid: validLeads.length,
+      zaloCallRatio: totalZC ? `${zaloPct}% / ${callPct}%` : '0% / 0%',
+      googleAds: leads.filter((l) => l.is_google_ads).length,
+      botCount: leads.filter((l) => l.status === 'NGHI_NGO_BOT').length,
+      counts: {
+        ALL: leads.length,
+        ZALO: leads.filter((l) => l.action_type === 'ZALO').length,
+        CALL: leads.filter((l) => l.action_type === 'CALL').length,
+        FORM_WEB: leads.filter((l) => l.action_type === 'FORM_WEB').length,
+        FORM_SOP: leads.filter((l) => l.action_type === 'FORM_SOP').length,
+        GOOGLE_ADS: leads.filter((l) => l.is_google_ads).length,
+        BOT: leads.filter((l) => l.status === 'NGHI_NGO_BOT').length,
+      },
+    };
+  }, [leads]);
+
+  const filteredLeads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return leads.filter((item) => {
+      if (activeFilter === 'ZALO' && item.action_type !== 'ZALO') return false;
+      if (activeFilter === 'CALL' && item.action_type !== 'CALL') return false;
+      if (activeFilter === 'FORM_WEB' && item.action_type !== 'FORM_WEB') return false;
+      if (activeFilter === 'FORM_SOP' && item.action_type !== 'FORM_SOP') return false;
+      if (activeFilter === 'GOOGLE_ADS' && !item.is_google_ads) return false;
+      if (activeFilter === 'BOT' && item.status !== 'NGHI_NGO_BOT') return false;
+
+      if (q) {
+        const hay = `${item.page_url} ${item.button_label} ${item.target_value}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [leads, activeFilter, search]);
+
+  const exportCsv = () => {
+    const headers = [
+      'Thoi gian',
+      'Hanh dong',
+      'Dich den / SDT',
+      'Trang thai',
+      'Trang dang xem',
+      'Vi tri nut',
+      'Thiet bi',
+      'OS / Trinh duyet',
+      'Nguon / UTM / GCLID',
+      'Thoi gian tren trang (giay)',
+    ];
+
+    const rows = filteredLeads.map((l) => [
+      formatVnTime(l.created_at),
+      l.action_type,
+      l.target_value,
+      l.status,
+      l.page_url,
+      l.button_label,
+      l.device_type,
+      l.os_browser,
+      [l.referrer, l.utm_source, l.utm_campaign, l.gclid].filter(Boolean).join(' | '),
+      String(l.time_on_page),
+    ]);
+
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lead-logs-${range}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (!authChecked) {
+    return <div className="center-screen">Đang tải...</div>;
+  }
+
+  if (!authenticated) {
+    return (
+      <div className="center-screen">
+        <form onSubmit={handleLogin} className="lock-card">
+          <h1>Khóa Truy Cập</h1>
+          <p>Nhập mật khẩu quản trị để xem nhật ký Lead</p>
+          <input
+            type="password"
+            placeholder="Mật khẩu Admin..."
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoFocus
+            required
+          />
+          {authError && <div className="error-text">{authError}</div>}
+          <button type="submit" className="btn-primary">
+            Mở khóa Dashboard
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const pills: { key: FilterKey; label: string }[] = [
+    { key: 'ALL', label: `Tất cả (${stats.counts.ALL})` },
+    { key: 'ZALO', label: `Chỉ Zalo (${stats.counts.ZALO})` },
+    { key: 'CALL', label: `Chỉ Gọi điện (${stats.counts.CALL})` },
+    { key: 'FORM_WEB', label: `Form Web (${stats.counts.FORM_WEB})` },
+    { key: 'FORM_SOP', label: `Form SOP (${stats.counts.FORM_SOP})` },
+    { key: 'GOOGLE_ADS', label: `Google Ads (${stats.counts.GOOGLE_ADS})` },
+    { key: 'BOT', label: `Nghi ngờ Bot (${stats.counts.BOT})` },
+  ];
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="container">
+      <header className="header">
+        <h1>Nhật Ký Chi Tiết Từng Lượt Bấm Zalo, Gọi Điện &amp; Form</h1>
+        <div className="header-actions">
+          <button type="button" className="btn-secondary" onClick={() => fetchLeads(range)} disabled={loading}>
+            {loading ? 'Đang tải...' : 'Làm mới'}
+          </button>
+          <button type="button" className="btn-primary" onClick={exportCsv}>
+            Xuất CSV
+          </button>
         </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </header>
+
+      <section className="stats-grid">
+        <div className="stat-card">
+          <span className="stat-label">Tổng click hợp lệ</span>
+          <strong className="stat-value text-green">{stats.totalValid}</strong>
         </div>
-      </main>
-    </div>
+        <div className="stat-card">
+          <span className="stat-label">Tỷ lệ Zalo / Gọi</span>
+          <strong className="stat-value text-blue">{stats.zaloCallRatio}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Lượt từ Google Ads</span>
+          <strong className="stat-value text-amber">{stats.googleAds}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Nghi ngờ Bot / Click tặc</span>
+          <strong className="stat-value text-red">{stats.botCount}</strong>
+        </div>
+      </section>
+
+      <section className="controls">
+        <div className="pills-scroll">
+          {pills.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`pill ${activeFilter === p.key ? 'pill-active' : ''}`}
+              onClick={() => setActiveFilter(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="filter-row">
+          <select
+            className="date-select"
+            value={range}
+            onChange={(e) => setRange(e.target.value as DateRange)}
+          >
+            <option value="today">Hôm nay</option>
+            <option value="yesterday">Hôm qua</option>
+            <option value="7days">7 ngày qua</option>
+            <option value="all">Tất cả thời gian</option>
+          </select>
+
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Tìm theo URL, vị trí nút bấm hoặc SĐT..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </section>
+
+      <section className="log-list">
+        {filteredLeads.length === 0 ? (
+          <div className="empty-state">Chưa có lượt tương tác nào khớp bộ lọc.</div>
+        ) : (
+          filteredLeads.map((log) => {
+            const actionBadgeClass =
+              log.action_type === 'CALL'
+                ? 'badge-call'
+                : log.action_type === 'ZALO'
+                ? 'badge-zalo'
+                : 'badge-form';
+
+            const actionText =
+              log.action_type === 'CALL'
+                ? `Gọi điện${log.target_value ? `: ${log.target_value}` : ''}`
+                : log.action_type === 'ZALO'
+                ? 'Zalo'
+                : log.action_type === 'FORM_SOP'
+                ? 'Form SOP'
+                : 'Form Web';
+
+            return (
+              <article key={log.id} className="log-card">
+                <div className="log-top">
+                  <span className="log-time">{formatVnTime(log.created_at)}</span>
+                  <div className="badges">
+                    <span className={`badge ${actionBadgeClass}`}>{actionText}</span>
+                    <span className={`badge ${log.status === 'HOP_LE' ? 'badge-valid' : 'badge-bot'}`}>
+                      {log.status === 'HOP_LE' ? 'Hợp lệ' : 'Nghi ngờ Bot'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="log-body">
+                  <div className="log-row">
+                    <span className="label">Trang đang xem:</span>
+                    <span className="value mono">{log.page_url || '/'}</span>
+                  </div>
+                  <div className="log-row">
+                    <span className="label">Vị trí nút bấm:</span>
+                    <span className="value">{log.button_label || '(Không rõ)'}</span>
+                  </div>
+                  <div className="log-row">
+                    <span className="label">Nguồn &amp; Thiết bị:</span>
+                    <span className="value">
+                      {log.device_type === 'Mobile' ? '📱' : '💻'} {log.os_browser || log.device_type}
+                      {log.is_google_ads ? ' • Google Ads' : ''}
+                      {log.gclid ? ` (gclid: ${log.gclid.slice(0, 14)}...)` : ''}
+                      {log.utm_source ? ` • utm: ${log.utm_source}` : ''}
+                      {log.referrer && log.referrer !== 'Direct' ? ` • ref: ${log.referrer}` : ''}
+                    </span>
+                  </div>
+                  <div className="log-row">
+                    <span className="label">Thời gian trên trang:</span>
+                    <span className="value">
+                      <strong>{log.time_on_page} giây</strong> trước khi bấm
+                    </span>
+                  </div>
+                </div>
+              </article>
+            );
+          })
+        )}
+      </section>
+    </main>
   );
 }
