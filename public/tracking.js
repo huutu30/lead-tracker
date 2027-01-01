@@ -111,7 +111,8 @@
       }
       if (!val) continue;
 
-      var ph = (el.placeholder || '').normalize ? el.placeholder.normalize('NFC').trim() : (el.placeholder || '').trim();
+      var rawPh = el.placeholder || '';
+      var ph = rawPh.normalize ? rawPh.normalize('NFC').trim() : rawPh.trim();
       var key = nameMap[name] || (ph ? ph.replace(/^VD:\s*/i, '') : '') || name || ('Trường ' + (i + 1));
       if (/nguyễn văn a/i.test(key)) key = 'Họ tên';
       if (/0912345678/i.test(key)) key = 'SĐT';
