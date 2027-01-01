@@ -62,24 +62,9 @@
     return '';
   }
 
-  function sendLead(actionType, targetValue, el) {
-    if (!canTrack(actionType)) return;
-
-    var timeOnPage = Math.round((Date.now() - loadTime) / 1000);
-    var isBot = timeOnPage < 2;
+  function sendPayload(actionType, targetValue, el, timeOnPage, isBot) {
     var params = new URLSearchParams(window.location.search);
     var dev = getDeviceInfo();
-
-    if (!isBot && GADS_MAP[actionType] && typeof window.gtag === 'function') {
-      try {
-        window.gtag('event', 'conversion', {
-          send_to: GADS_MAP[actionType],
-          value: 1.0,
-          currency: 'VND',
-          transport_type: 'beacon'
-        });
-      } catch (e) {}
-    }
 
     var bodyStr = JSON.stringify({
       action_type: actionType,
@@ -116,6 +101,34 @@
       } catch (e) {}
     }
   }
+
+  function sendLead(actionType, targetValue, el) {
+    if (!canTrack(actionType)) return;
+
+    var timeOnPage = Math.round((Date.now() - loadTime) / 1000);
+    var isBot = timeOnPage < 2;
+
+    if (!isBot && GADS_MAP[actionType] && typeof window.gtag === 'function') {
+      try {
+        window.gtag('event', 'conversion', {
+          send_to: GADS_MAP[actionType],
+          value: 1.0,
+          currency: 'VND',
+          transport_type: 'beacon'
+        });
+      } catch (e) {}
+    }
+
+    sendPayload(actionType, targetValue, el, timeOnPage, isBot);
+  }
+
+  // Ghi nhận IP khách mới vào trang (1 lần / phiên truy cập)
+  try {
+    if (!sessionStorage.getItem('lt_pv_sent')) {
+      sessionStorage.setItem('lt_pv_sent', '1');
+      sendPayload('PAGE_VIEW', document.title ? document.title.slice(0, 80) : 'Truy cập trang', null, 0, false);
+    }
+  } catch (e) {}
 
   function flushPendingLead() {
     if (!pendingLead) return;

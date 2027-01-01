@@ -235,8 +235,14 @@ body {
 .badge-call { background: #dcfce7; color: #15803d; }
 .badge-zalo { background: #dbeafe; color: #1d4ed8; }
 .badge-form { background: #fef3c7; color: #b45309; }
+.badge-visit { background: #e0e7ff; color: #4338ca; }
 .badge-valid { background: #f3f4f6; color: #374151; }
 .badge-bot { background: #fee2e2; color: #b91c1c; }
+
+.ip-repeat {
+  color: #dc2626;
+  font-weight: 600;
+}
 
 .log-body {
   display: flex;

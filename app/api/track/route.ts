@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 
-const VALID_ACTIONS = new Set(['CALL', 'ZALO', 'FORM_WEB', 'FORM_SOP']);
+const VALID_ACTIONS = new Set(['CALL', 'ZALO', 'FORM_WEB', 'FORM_SOP', 'PAGE_VIEW']);
 
 function getCorsHeaders(origin: string | null) {
   const allowedRaw = process.env.ALLOWED_ORIGIN || '*';
@@ -38,7 +38,12 @@ export async function POST(req: NextRequest) {
     }
 
     const timeOnPage = Math.max(0, Number(body.time_on_page) || 0);
-    const status = timeOnPage < 2 || body.status === 'NGHI_NGO_BOT' ? 'NGHI_NGO_BOT' : 'HOP_LE';
+    const status =
+      actionType === 'PAGE_VIEW'
+        ? 'HOP_LE'
+        : timeOnPage < 2 || body.status === 'NGHI_NGO_BOT'
+        ? 'NGHI_NGO_BOT'
+        : 'HOP_LE';
 
     const gclid = String(body.gclid || '').slice(0, 200);
     const utmSource = String(body.utm_source || '').slice(0, 100);

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 interface LeadLog {
   id: string;
   created_at: string;
-  action_type: 'CALL' | 'ZALO' | 'FORM_WEB' | 'FORM_SOP';
+  action_type: 'CALL' | 'ZALO' | 'FORM_WEB' | 'FORM_SOP' | 'PAGE_VIEW';
   target_value: string;
   page_url: string;
   button_label: string;
@@ -19,9 +19,10 @@ interface LeadLog {
   is_google_ads: boolean;
   time_on_page: number;
   status: 'HOP_LE' | 'NGHI_NGO_BOT';
+  ip_address?: string;
 }
 
-type FilterKey = 'ALL' | 'ZALO' | 'CALL' | 'FORM_WEB' | 'FORM_SOP' | 'GOOGLE_ADS' | 'BOT';
+type FilterKey = 'ALL' | 'ZALO' | 'CALL' | 'FORM_WEB' | 'FORM_SOP' | 'PAGE_VIEW' | 'GOOGLE_ADS' | 'BOT';
 type DateRange = 'today' | 'yesterday' | '7days' | 'all';
 
 function formatVnTime(iso: string) {
@@ -101,24 +102,34 @@ export default function AdminDashboard() {
   };
 
   const stats = useMemo(() => {
-    const validLeads = leads.filter((l) => l.status === 'HOP_LE');
+    const leadOnly = leads.filter((l) => l.action_type !== 'PAGE_VIEW');
+    const validLeads = leadOnly.filter((l) => l.status === 'HOP_LE');
     const zaloValid = validLeads.filter((l) => l.action_type === 'ZALO').length;
     const callValid = validLeads.filter((l) => l.action_type === 'CALL').length;
     const totalZC = zaloValid + callValid;
     const zaloPct = totalZC ? Math.round((zaloValid / totalZC) * 100) : 0;
     const callPct = totalZC ? 100 - zaloPct : 0;
 
+    const ipCounts: Record<string, number> = {};
+    for (const l of leads) {
+      if (l.ip_address) {
+        ipCounts[l.ip_address] = (ipCounts[l.ip_address] || 0) + 1;
+      }
+    }
+
     return {
       totalValid: validLeads.length,
       zaloCallRatio: totalZC ? `${zaloPct}% / ${callPct}%` : '0% / 0%',
-      googleAds: leads.filter((l) => l.is_google_ads).length,
-      botCount: leads.filter((l) => l.status === 'NGHI_NGO_BOT').length,
+      googleAds: leadOnly.filter((l) => l.is_google_ads).length,
+      botCount: leadOnly.filter((l) => l.status === 'NGHI_NGO_BOT').length,
+      ipCounts,
       counts: {
-        ALL: leads.length,
+        ALL: leadOnly.length,
         ZALO: leads.filter((l) => l.action_type === 'ZALO').length,
         CALL: leads.filter((l) => l.action_type === 'CALL').length,
         FORM_WEB: leads.filter((l) => l.action_type === 'FORM_WEB').length,
         FORM_SOP: leads.filter((l) => l.action_type === 'FORM_SOP').length,
+        PAGE_VIEW: leads.filter((l) => l.action_type === 'PAGE_VIEW').length,
         GOOGLE_ADS: leads.filter((l) => l.is_google_ads).length,
         BOT: leads.filter((l) => l.status === 'NGHI_NGO_BOT').length,
       },
@@ -128,15 +139,17 @@ export default function AdminDashboard() {
   const filteredLeads = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leads.filter((item) => {
+      if (activeFilter === 'ALL' && item.action_type === 'PAGE_VIEW') return false;
       if (activeFilter === 'ZALO' && item.action_type !== 'ZALO') return false;
       if (activeFilter === 'CALL' && item.action_type !== 'CALL') return false;
       if (activeFilter === 'FORM_WEB' && item.action_type !== 'FORM_WEB') return false;
       if (activeFilter === 'FORM_SOP' && item.action_type !== 'FORM_SOP') return false;
+      if (activeFilter === 'PAGE_VIEW' && item.action_type !== 'PAGE_VIEW') return false;
       if (activeFilter === 'GOOGLE_ADS' && !item.is_google_ads) return false;
       if (activeFilter === 'BOT' && item.status !== 'NGHI_NGO_BOT') return false;
 
       if (q) {
-        const hay = `${item.page_url} ${item.button_label} ${item.target_value}`.toLowerCase();
+        const hay = `${item.page_url} ${item.button_label} ${item.target_value} ${item.ip_address || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -149,6 +162,7 @@ export default function AdminDashboard() {
       'Hanh dong',
       'Dich den / SDT',
       'Trang thai',
+      'Dia chi IP',
       'Trang dang xem',
       'Vi tri nut',
       'Thiet bi',
@@ -162,6 +176,7 @@ export default function AdminDashboard() {
       l.action_type,
       l.target_value,
       l.status,
+      l.ip_address || '',
       l.page_url,
       l.button_label,
       l.device_type,
@@ -213,11 +228,12 @@ export default function AdminDashboard() {
   }
 
   const pills: { key: FilterKey; label: string }[] = [
-    { key: 'ALL', label: `Tất cả (${stats.counts.ALL})` },
+    { key: 'ALL', label: `Tất cả Lead (${stats.counts.ALL})` },
     { key: 'ZALO', label: `Chỉ Zalo (${stats.counts.ZALO})` },
     { key: 'CALL', label: `Chỉ Gọi điện (${stats.counts.CALL})` },
     { key: 'FORM_WEB', label: `Form Web (${stats.counts.FORM_WEB})` },
     { key: 'FORM_SOP', label: `Form SOP (${stats.counts.FORM_SOP})` },
+    { key: 'PAGE_VIEW', label: `Vào web (${stats.counts.PAGE_VIEW})` },
     { key: 'GOOGLE_ADS', label: `Google Ads (${stats.counts.GOOGLE_ADS})` },
     { key: 'BOT', label: `Nghi ngờ Bot (${stats.counts.BOT})` },
   ];
@@ -284,7 +300,7 @@ export default function AdminDashboard() {
           <input
             type="search"
             className="search-input"
-            placeholder="Tìm theo URL, vị trí nút bấm hoặc SĐT..."
+            placeholder="Tìm theo URL, nút bấm, SĐT hoặc IP..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -301,6 +317,8 @@ export default function AdminDashboard() {
                 ? 'badge-call'
                 : log.action_type === 'ZALO'
                 ? 'badge-zalo'
+                : log.action_type === 'PAGE_VIEW'
+                ? 'badge-visit'
                 : 'badge-form';
 
             const actionText =
@@ -310,7 +328,11 @@ export default function AdminDashboard() {
                 ? 'Zalo'
                 : log.action_type === 'FORM_SOP'
                 ? 'Form SOP'
+                : log.action_type === 'PAGE_VIEW'
+                ? 'Vào web'
                 : 'Form Web';
+
+            const ipCount = log.ip_address ? stats.ipCounts[log.ip_address] || 1 : 0;
 
             return (
               <article key={log.id} className="log-card">
@@ -318,21 +340,32 @@ export default function AdminDashboard() {
                   <span className="log-time">{formatVnTime(log.created_at)}</span>
                   <div className="badges">
                     <span className={`badge ${actionBadgeClass}`}>{actionText}</span>
-                    <span className={`badge ${log.status === 'HOP_LE' ? 'badge-valid' : 'badge-bot'}`}>
-                      {log.status === 'HOP_LE' ? 'Hợp lệ' : 'Nghi ngờ Bot'}
-                    </span>
+                    {log.action_type !== 'PAGE_VIEW' && (
+                      <span className={`badge ${log.status === 'HOP_LE' ? 'badge-valid' : 'badge-bot'}`}>
+                        {log.status === 'HOP_LE' ? 'Hợp lệ' : 'Nghi ngờ Bot'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 <div className="log-body">
                   <div className="log-row">
+                    <span className="label">Địa chỉ IP:</span>
+                    <span className="value mono">
+                      {log.ip_address || '(Không rõ)'}
+                      {ipCount > 1 && <span className="ip-repeat"> • {ipCount} lần</span>}
+                    </span>
+                  </div>
+                  <div className="log-row">
                     <span className="label">Trang đang xem:</span>
                     <span className="value mono">{log.page_url || '/'}</span>
                   </div>
-                  <div className="log-row">
-                    <span className="label">Vị trí nút bấm:</span>
-                    <span className="value">{log.button_label || '(Không rõ)'}</span>
-                  </div>
+                  {log.action_type !== 'PAGE_VIEW' && (
+                    <div className="log-row">
+                      <span className="label">Vị trí nút bấm:</span>
+                      <span className="value">{log.button_label || '(Không rõ)'}</span>
+                    </div>
+                  )}
                   <div className="log-row">
                     <span className="label">Nguồn &amp; Thiết bị:</span>
                     <span className="value">
@@ -343,12 +376,14 @@ export default function AdminDashboard() {
                       {log.referrer && log.referrer !== 'Direct' ? ` • ref: ${log.referrer}` : ''}
                     </span>
                   </div>
-                  <div className="log-row">
-                    <span className="label">Thời gian trên trang:</span>
-                    <span className="value">
-                      <strong>{log.time_on_page} giây</strong> trước khi bấm
-                    </span>
-                  </div>
+                  {log.action_type !== 'PAGE_VIEW' && (
+                    <div className="log-row">
+                      <span className="label">Thời gian trên trang:</span>
+                      <span className="value">
+                        <strong>{log.time_on_page} giây</strong> trước khi bấm
+                      </span>
+                    </div>
+                  )}
                 </div>
               </article>
             );
