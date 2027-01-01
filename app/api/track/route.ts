@@ -44,7 +44,7 @@ async function sendTelegramAlert(params: {
 }) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!token || !chatId) return;
+  if (!token || !chatId) return { sent: false, err: 'missing_env' };
 
   const title = params.actionType === 'FORM_SOP' ? '🟠 ĐƠN MỚI TỪ FORM SOP' : '🟡 ĐƠN MỚI TỪ FORM WEB';
   const lines = [
@@ -62,7 +62,7 @@ async function sendTelegramAlert(params: {
   lines.push(`📢 Nguồn: ${params.isGoogleAds ? 'Google Ads' : 'Tự nhiên / Khác'}`);
 
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -70,8 +70,10 @@ async function sendTelegramAlert(params: {
         text: lines.join('\n'),
       }),
     });
-  } catch {
-    // Ignore Telegram network error so tracking still succeeds
+    const j = await r.json().catch(() => ({}));
+    return { sent: Boolean(j.ok), err: j.description || '' };
+  } catch (e) {
+    return { sent: false, err: String(e) };
   }
 }
 
@@ -143,8 +145,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500, headers });
     }
 
+    let tgResult = null;
     if (actionType === 'FORM_WEB' || actionType === 'FORM_SOP') {
-      await sendTelegramAlert({
+      tgResult = await sendTelegramAlert({
         actionType,
         targetValue: String(body.target_value || ''),
         pageUrl: String(body.page_url || ''),
@@ -154,7 +157,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ ok: true }, { status: 200, headers });
+    return NextResponse.json({ ok: true, tg: tgResult }, { status: 200, headers });
   } catch {
     return NextResponse.json({ error: 'Bad request' }, { status: 400, headers });
   }
