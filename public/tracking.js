@@ -62,7 +62,71 @@
     return '';
   }
 
-  function sendPayload(actionType, targetValue, el, timeOnPage, isBot) {
+  function extractFormData(root) {
+    var data = {};
+    if (!root) return data;
+    var nameMap = {
+      'select-74': 'Gói cước',
+      'menu-001': 'Gói cước',
+      'menu-174': 'Thanh toán',
+      'menu-390': 'Phí dịch vụ',
+      'text-003': 'Họ tên',
+      'tel-002': 'SĐT',
+      'email-001': 'Email',
+      'text-004': 'Địa chỉ',
+      'text-005': 'Địa chỉ',
+      'cities': 'Tỉnh/TP',
+      'district': 'Quận/Huyện',
+      'wards': 'Phường/Xã'
+    };
+
+    var els = root.querySelectorAll('input, select, textarea');
+    var checkboxVals = [];
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var type = (el.type || '').toLowerCase();
+      var name = el.name || '';
+      if (type === 'hidden' || type === 'submit' || type === 'button' || name.indexOf('_wpcf7') === 0 || name === 'pum_form_popup_id') continue;
+
+      if (type === 'checkbox') {
+        if (el.checked) {
+          var lbl = el.closest('label');
+          var txt = lbl ? (lbl.innerText || '').trim() : (el.value || '');
+          if (txt && txt !== 'on') checkboxVals.push(txt);
+        }
+        continue;
+      }
+
+      if (type === 'radio') {
+        if (!el.checked) continue;
+      }
+
+      var val = '';
+      if (el.tagName === 'SELECT') {
+        var opt = el.options && el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null;
+        val = opt ? (opt.text || opt.value || '').trim() : '';
+        if (val.indexOf('Vui lòng chọn') !== -1) val = '';
+      } else {
+        val = (el.value || '').trim();
+      }
+      if (!val) continue;
+
+      var ph = (el.placeholder || '').normalize ? el.placeholder.normalize('NFC').trim() : (el.placeholder || '').trim();
+      var key = nameMap[name] || (ph ? ph.replace(/^VD:\s*/i, '') : '') || name || ('Trường ' + (i + 1));
+      if (/nguyễn văn a/i.test(key)) key = 'Họ tên';
+      if (/0912345678/i.test(key)) key = 'SĐT';
+      if (/vidu@mail/i.test(key)) key = 'Email';
+      if (/nhập địa chỉ/i.test(key)) key = 'Địa chỉ';
+
+      data[key] = val.slice(0, 200);
+    }
+    if (checkboxVals.length > 0) {
+      data['Dịch vụ'] = checkboxVals.join(', ').slice(0, 300);
+    }
+    return data;
+  }
+
+  function sendPayload(actionType, targetValue, el, timeOnPage, isBot, formData) {
     var params = new URLSearchParams(window.location.search);
     var dev = getDeviceInfo();
 
@@ -79,7 +143,8 @@
       utm_campaign: params.get('utm_campaign') || '',
       gclid: params.get('gclid') || '',
       time_on_page: timeOnPage,
-      status: isBot ? 'NGHI_NGO_BOT' : 'HOP_LE'
+      status: isBot ? 'NGHI_NGO_BOT' : 'HOP_LE',
+      form_data: formData || {}
     });
 
     var sent = false;
@@ -102,7 +167,7 @@
     }
   }
 
-  function sendLead(actionType, targetValue, el) {
+  function sendLead(actionType, targetValue, el, formData) {
     if (!canTrack(actionType)) return;
 
     var timeOnPage = Math.round((Date.now() - loadTime) / 1000);
@@ -119,7 +184,7 @@
       } catch (e) {}
     }
 
-    sendPayload(actionType, targetValue, el, timeOnPage, isBot);
+    sendPayload(actionType, targetValue, el, timeOnPage, isBot, formData);
   }
 
   // Ghi nhận IP khách mới vào trang (1 lần / phiên truy cập)
@@ -186,14 +251,14 @@
   document.addEventListener('wpcf7mailsent', function (e) {
     var form = e.target;
     if (!form) return;
-    sendLead('FORM_WEB', findPhoneInDoc(form) || form.getAttribute('action') || 'Form Đăng Ký', form);
+    sendLead('FORM_WEB', findPhoneInDoc(form) || form.getAttribute('action') || 'Form Đăng Ký', form, extractFormData(form));
   }, false);
 
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (!form || form.tagName !== 'FORM') return;
     if (form.classList.contains('searchform') || form.classList.contains('wpcf7-form')) return;
-    sendLead('FORM_WEB', findPhoneInDoc(form) || form.id || 'Form', form);
+    sendLead('FORM_WEB', findPhoneInDoc(form) || form.id || 'Form', form, extractFormData(form));
   }, true);
 
   function hookSopIframes() {
@@ -207,14 +272,14 @@
         (function (d) {
           d.addEventListener('submit', function (e) {
             var phone = findPhoneInDoc(d);
-            if (phone) sendLead('FORM_SOP', phone, e.target);
+            if (phone) sendLead('FORM_SOP', phone, e.target, extractFormData(d));
           }, true);
 
           d.addEventListener('click', function (e) {
             var btn = e.target.closest('button');
             if (!btn) return;
             var phone = findPhoneInDoc(d);
-            if (phone) sendLead('FORM_SOP', phone, btn);
+            if (phone) sendLead('FORM_SOP', phone, btn, extractFormData(d));
           }, true);
         })(doc);
       } catch (err) {}

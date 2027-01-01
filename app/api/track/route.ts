@@ -19,6 +19,62 @@ function getCorsHeaders(origin: string | null) {
   };
 }
 
+function formatVnNow() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour12: false,
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  return `${get('hour')}:${get('minute')}:${get('second')} ${get('day')}-${get('month')}-${get('year')}`;
+}
+
+async function sendTelegramAlert(params: {
+  actionType: string;
+  targetValue: string;
+  pageUrl: string;
+  ipAddress: string;
+  isGoogleAds: boolean;
+  formData: Record<string, string>;
+}) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
+
+  const title = params.actionType === 'FORM_SOP' ? '🟠 ĐƠN MỚI TỪ FORM SOP' : '🟡 ĐƠN MỚI TỪ FORM WEB';
+  const lines = [
+    title,
+    `⏰ Thời gian: ${formatVnNow()}`,
+    `📱 SĐT: ${params.targetValue || '(Chưa rõ)'}`,
+  ];
+
+  for (const [k, v] of Object.entries(params.formData)) {
+    if (v) lines.push(`• ${k}: ${v}`);
+  }
+
+  lines.push(`🌐 Trang: ${params.pageUrl || '/'}`);
+  lines.push(`📍 IP: ${params.ipAddress || '(Không rõ)'}`);
+  lines.push(`📢 Nguồn: ${params.isGoogleAds ? 'Google Ads' : 'Tự nhiên / Khác'}`);
+
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: lines.join('\n'),
+      }),
+    });
+  } catch {
+    // Ignore Telegram network error so tracking still succeeds
+  }
+}
+
 export async function OPTIONS(req: NextRequest) {
   const headers = getCorsHeaders(req.headers.get('origin'));
   return new NextResponse(null, { status: 204, headers });
@@ -58,6 +114,11 @@ export async function POST(req: NextRequest) {
       req.headers.get('x-real-ip') ||
       '';
 
+    const formData =
+      body.form_data && typeof body.form_data === 'object' && !Array.isArray(body.form_data)
+        ? (body.form_data as Record<string, string>)
+        : {};
+
     const { error } = await supabaseAdmin.from('lead_clicks').insert({
       action_type: actionType,
       target_value: String(body.target_value || '').slice(0, 300),
@@ -75,10 +136,22 @@ export async function POST(req: NextRequest) {
       status,
       ip_address: ipAddress,
       user_agent: (req.headers.get('user-agent') || '').slice(0, 300),
+      form_data: formData,
     });
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500, headers });
+    }
+
+    if (actionType === 'FORM_WEB' || actionType === 'FORM_SOP') {
+      await sendTelegramAlert({
+        actionType,
+        targetValue: String(body.target_value || ''),
+        pageUrl: String(body.page_url || ''),
+        ipAddress,
+        isGoogleAds,
+        formData,
+      });
     }
 
     return NextResponse.json({ ok: true }, { status: 200, headers });

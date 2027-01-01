@@ -20,6 +20,7 @@ interface LeadLog {
   time_on_page: number;
   status: 'HOP_LE' | 'NGHI_NGO_BOT';
   ip_address?: string;
+  form_data?: Record<string, string>;
 }
 
 type FilterKey = 'ALL' | 'ZALO' | 'CALL' | 'FORM_WEB' | 'FORM_SOP' | 'PAGE_VIEW' | 'GOOGLE_ADS' | 'BOT';
@@ -169,6 +170,7 @@ export default function AdminDashboard() {
       'OS / Trinh duyet',
       'Nguon / UTM / GCLID',
       'Thoi gian tren trang (giay)',
+      'Chi tiet Form',
     ];
 
     const rows = filteredLeads.map((l) => [
@@ -183,6 +185,7 @@ export default function AdminDashboard() {
       l.os_browser,
       [l.referrer, l.utm_source, l.utm_campaign, l.gclid].filter(Boolean).join(' | '),
       String(l.time_on_page),
+      l.form_data ? Object.entries(l.form_data).map(([k, v]) => `${k}: ${v}`).join(' | ') : '',
     ]);
 
     const csvContent =
@@ -382,6 +385,15 @@ export default function AdminDashboard() {
                       <span className="value">
                         <strong>{log.time_on_page} giây</strong> trước khi bấm
                       </span>
+                    </div>
+                  )}
+                  {log.form_data && Object.keys(log.form_data).length > 0 && (
+                    <div className="form-data-box">
+                      {Object.entries(log.form_data).map(([k, v]) => (
+                        <div key={k} className="form-data-item">
+                          <span className="form-data-key">{k}:</span> <strong>{v}</strong>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
