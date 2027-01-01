@@ -39,6 +39,9 @@ async function sendTelegramAlert(params: {
   targetValue: string;
   pageUrl: string;
   ipAddress: string;
+  deviceType: string;
+  osBrowser: string;
+  timeOnPage: number;
   isGoogleAds: boolean;
   formData: Record<string, string>;
 }) {
@@ -46,17 +49,32 @@ async function sendTelegramAlert(params: {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) return;
 
-  const title = params.actionType === 'FORM_SOP' ? '🟠 ĐƠN MỚI TỪ FORM SOP' : '🟡 ĐƠN MỚI TỪ FORM WEB';
+  const titleMap: Record<string, string> = {
+    FORM_SOP: '🟠 ĐƠN MỚI TỪ FORM SOP',
+    FORM_WEB: '🟡 ĐƠN MỚI TỪ FORM WEB',
+    CALL: '📞 KHÁCH BẤM GỌI ĐIỆN',
+    ZALO: '💬 KHÁCH BẤM ZALO',
+  };
+  const title = titleMap[params.actionType] || `🔔 ${params.actionType}`;
+
   const lines = [
     title,
     `⏰ Thời gian: ${formatVnNow()}`,
-    `📱 SĐT: ${params.targetValue || '(Chưa rõ)'}`,
   ];
+
+  if (params.actionType === 'CALL') {
+    lines.push(`☎️ Gọi số: ${params.targetValue || '(Chưa rõ)'}`);
+  } else if (params.actionType === 'ZALO') {
+    lines.push(`💬 Kênh: ${params.targetValue || 'Zalo'}`);
+  } else {
+    lines.push(`📱 SĐT: ${params.targetValue || '(Chưa rõ)'}`);
+  }
 
   for (const [k, v] of Object.entries(params.formData)) {
     if (v) lines.push(`• ${k}: ${v}`);
   }
 
+  lines.push(`📱 Thiết bị: ${params.osBrowser || params.deviceType} (${params.timeOnPage}s trên trang)`);
   lines.push(`🌐 Trang: ${params.pageUrl || '/'}`);
   lines.push(`📍 IP: ${params.ipAddress || '(Không rõ)'}`);
   lines.push(`📢 Nguồn: ${params.isGoogleAds ? 'Google Ads' : 'Tự nhiên / Khác'}`);
@@ -143,12 +161,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500, headers });
     }
 
-    if (actionType === 'FORM_WEB' || actionType === 'FORM_SOP') {
+    if (
+      status === 'HOP_LE' &&
+      (actionType === 'FORM_WEB' || actionType === 'FORM_SOP' || actionType === 'CALL' || actionType === 'ZALO')
+    ) {
       await sendTelegramAlert({
         actionType,
         targetValue: String(body.target_value || ''),
         pageUrl: String(body.page_url || ''),
         ipAddress,
+        deviceType: body.device_type === 'Mobile' ? 'Mobile' : 'Desktop',
+        osBrowser: String(body.os_browser || ''),
+        timeOnPage,
         isGoogleAds,
         formData,
       });
