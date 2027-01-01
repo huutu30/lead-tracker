@@ -130,7 +130,13 @@
     }
   } catch (e) {}
 
+  var blurTimer = null;
+
   function flushPendingLead() {
+    if (blurTimer) {
+      clearTimeout(blurTimer);
+      blurTimer = null;
+    }
     if (!pendingLead) return;
     var item = pendingLead;
     pendingLead = null;
@@ -144,6 +150,22 @@
   }, true);
 
   window.addEventListener('pagehide', flushPendingLead, true);
+
+  // iOS CallKit / Dynamic Island khi bấm Gọi có thể chỉ bắn blur mà không ẩn Safari
+  window.addEventListener('blur', function () {
+    if (!pendingLead || pendingLead.actionType !== 'CALL') return;
+    if (blurTimer) clearTimeout(blurTimer);
+    blurTimer = setTimeout(function () {
+      flushPendingLead();
+    }, 1500);
+  }, true);
+
+  window.addEventListener('focus', function () {
+    if (blurTimer) {
+      clearTimeout(blurTimer);
+      blurTimer = null;
+    }
+  }, true);
 
   document.addEventListener('click', function (e) {
     var link = e.target.closest('a[href^="tel:"], a[href*="zalo.me"]');
