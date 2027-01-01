@@ -223,7 +223,7 @@
     if (blurTimer) clearTimeout(blurTimer);
     blurTimer = setTimeout(function () {
       flushPendingLead();
-    }, 1500);
+    }, 4500);
   }, true);
 
   window.addEventListener('focus', function () {
