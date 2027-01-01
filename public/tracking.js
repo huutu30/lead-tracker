@@ -248,11 +248,14 @@
     }
   }, true);
 
-  document.addEventListener('wpcf7mailsent', function (e) {
+  function onCf7Done(e) {
     var form = e.target;
     if (!form) return;
     sendLead('FORM_WEB', findPhoneInDoc(form) || form.getAttribute('action') || 'Form Đăng Ký', form, extractFormData(form));
-  }, false);
+  }
+
+  document.addEventListener('wpcf7mailsent', onCf7Done, false);
+  document.addEventListener('wpcf7mailfailed', onCf7Done, false);
 
   document.addEventListener('submit', function (e) {
     var form = e.target;
